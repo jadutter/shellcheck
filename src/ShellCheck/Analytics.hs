@@ -986,18 +986,35 @@ prop_checkArrayWithoutIndex8 = verifyTree checkArrayWithoutIndex "declare -a foo
 prop_checkArrayWithoutIndex9 = verifyTree checkArrayWithoutIndex "read -r -a arr <<< 'foo bar'; echo \"$arr\""
 prop_checkArrayWithoutIndex10 = verifyTree checkArrayWithoutIndex "read -ra arr <<< 'foo bar'; echo \"$arr\""
 prop_checkArrayWithoutIndex11 = verifyNotTree checkArrayWithoutIndex "read -rpfoobar r; r=42"
+prop_checkArrayWithoutIndex12 = verifyTree checkArrayWithoutIndex "echo ${BASH_VERSINFO}"
+prop_checkArrayWithoutIndex13 = verifyTree checkArrayWithoutIndex "[  -n \"${BASH_VERSINFO}\"           ] && echo 1;"
+prop_checkArrayWithoutIndex14 = verifyTree checkArrayWithoutIndex "[  -n \"$BASH_VERSINFO\"             ] && echo 2;"
+prop_checkArrayWithoutIndex15 = verifyTree checkArrayWithoutIndex "[  -z \"${BASH_VERSINFO}\"           ] && echo 3;"
+prop_checkArrayWithoutIndex16 = verifyTree checkArrayWithoutIndex "[  -z \"$BASH_VERSINFO\"             ] && echo 4;"
+prop_checkArrayWithoutIndex17 = verifyTree checkArrayWithoutIndex "[     \"${BASH_VERSINFO}\"    -eq 3  ] && echo 5;"
+prop_checkArrayWithoutIndex18 = verifyTree checkArrayWithoutIndex "[     \"$BASH_VERSINFO\"      -eq 3  ] && echo 6;"
+prop_checkArrayWithoutIndex19 = verifyTree checkArrayWithoutIndex "[     \"$BASH_VERSINFO\"      -eq 3  ] && echo 7;"
+prop_checkArrayWithoutIndex20 = verifyNotTree checkArrayWithoutIndex "[     \"${BASH_VERSINFO[0]}\" -eq 3  ] && echo 8;"
 checkArrayWithoutIndex params _ =
     doVariableFlowAnalysis readF writeF defaultSet (variableFlow params)
   where
     defaultSet = S.fromList arrayVariables
-    readF _ (T_DollarBraced id _ token) _ = do
+    readF parent (T_DollarBraced id _ token) _ = do
         s <- get
         return . maybeToList $ do
             name <- getLiteralString token
             guard $ S.member name s
+            guard $ not (isInTestContext parent)
             return $ makeComment WarningC id 2128
                     "Expanding an array without an index only gives the first element."
     readF _ _ _ = return []
+    
+    isInTestContext parent = 
+      case parent of
+          TC_Unary _ _ "-n" _ -> True
+          TC_Unary _ _ "-z" _ -> True
+          T_DoubleQuoted _ _ -> True
+          _ -> False
 
     writeF _ (T_Assignment id mode name [] _) _ (DataString _) = do
         isArray <- gets (S.member name)
