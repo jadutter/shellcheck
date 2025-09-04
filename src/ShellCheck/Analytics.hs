@@ -47,6 +47,7 @@ import Data.Maybe
 import Data.Ord
 import Data.Semigroup
 import Debug.Trace -- STRIP
+import Text.Printf
 import qualified Data.List.NonEmpty as NE
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as S
@@ -975,46 +976,122 @@ checkArrayAsString _ (T_Assignment id _ _ _ word) =
           "Brace expansions and globs are literal in assignments. Quote it or use an array."
 checkArrayAsString _ _ = return ()
 
-prop_checkArrayWithoutIndex1 = verifyTree checkArrayWithoutIndex "foo=(a b); echo $foo"
+
+prop_checkArrayWithoutIndex1 = verifyTree checkArrayWithoutIndex "foo=(a b); echo $foo" -- SC2128 - should be '${foo[@]}'
 prop_checkArrayWithoutIndex2 = verifyNotTree checkArrayWithoutIndex "foo='bar baz'; foo=($foo); echo ${foo[0]}"
-prop_checkArrayWithoutIndex3 = verifyTree checkArrayWithoutIndex "coproc foo while true; do echo cow; done; echo $foo"
-prop_checkArrayWithoutIndex4 = verifyTree checkArrayWithoutIndex "coproc tail -f log; echo $COPROC"
-prop_checkArrayWithoutIndex5 = verifyTree checkArrayWithoutIndex "a[0]=foo; echo $a"
-prop_checkArrayWithoutIndex6 = verifyTree checkArrayWithoutIndex "echo $PIPESTATUS"
-prop_checkArrayWithoutIndex7 = verifyTree checkArrayWithoutIndex "a=(a b); a+=c"
-prop_checkArrayWithoutIndex8 = verifyTree checkArrayWithoutIndex "declare -a foo; foo=bar;"
-prop_checkArrayWithoutIndex9 = verifyTree checkArrayWithoutIndex "read -r -a arr <<< 'foo bar'; echo \"$arr\""
-prop_checkArrayWithoutIndex10 = verifyTree checkArrayWithoutIndex "read -ra arr <<< 'foo bar'; echo \"$arr\""
+prop_checkArrayWithoutIndex3 = verifyTree checkArrayWithoutIndex "coproc foo while true; do echo cow; done; echo $foo" -- SC2128 - should be '${foo[@]}' or '${foo[N]}'
+prop_checkArrayWithoutIndex4 = verifyTree checkArrayWithoutIndex "coproc tail -f log; echo $COPROC" -- SC2128 - should be '${foo[@]}' or '${foo[N]}'
+prop_checkArrayWithoutIndex5 = verifyTree checkArrayWithoutIndex "a[0]=foo; echo $a"  -- SC2128 - should be '${a[@]}' or '${a[N]}'
+prop_checkArrayWithoutIndex6 = verifyTree checkArrayWithoutIndex "echo $PIPESTATUS" -- SC2128 - should be '${PIPESTATUS[@]}' or '${PIPESTATUS[N]}'
+prop_checkArrayWithoutIndex7 = verifyTree checkArrayWithoutIndex "a=(a b); a+=c" -- 2179 - should be 'a+=(c)'
+prop_checkArrayWithoutIndex8 = verifyTree checkArrayWithoutIndex "declare -a foo; foo=bar;" -- 2178 - should not switch to string
+prop_checkArrayWithoutIndex9 = verifyTree checkArrayWithoutIndex "read -r -a arr <<< 'foo bar'; echo \"$arr\"" -- SC2128 - should be '${arr[@]}' or '${arr[N]}'
+prop_checkArrayWithoutIndex10 = verifyTree checkArrayWithoutIndex "read -ra arr <<< 'foo bar'; echo \"$arr\"" -- SC2128 - should be '${arr[@]}' or '${arr[N]}'
 prop_checkArrayWithoutIndex11 = verifyNotTree checkArrayWithoutIndex "read -rpfoobar r; r=42"
-prop_checkArrayWithoutIndex12 = verifyTree checkArrayWithoutIndex "echo ${BASH_VERSINFO}"
-prop_checkArrayWithoutIndex13 = verifyTree checkArrayWithoutIndex "[  -n \"${BASH_VERSINFO}\"           ] && echo 1;"
-prop_checkArrayWithoutIndex14 = verifyTree checkArrayWithoutIndex "[  -n \"$BASH_VERSINFO\"             ] && echo 2;"
-prop_checkArrayWithoutIndex15 = verifyTree checkArrayWithoutIndex "[  -z \"${BASH_VERSINFO}\"           ] && echo 3;"
-prop_checkArrayWithoutIndex16 = verifyTree checkArrayWithoutIndex "[  -z \"$BASH_VERSINFO\"             ] && echo 4;"
-prop_checkArrayWithoutIndex17 = verifyTree checkArrayWithoutIndex "[     \"${BASH_VERSINFO}\"    -eq 3  ] && echo 5;"
-prop_checkArrayWithoutIndex18 = verifyTree checkArrayWithoutIndex "[     \"$BASH_VERSINFO\"      -eq 3  ] && echo 6;"
-prop_checkArrayWithoutIndex19 = verifyTree checkArrayWithoutIndex "[     \"$BASH_VERSINFO\"      -eq 3  ] && echo 7;"
-prop_checkArrayWithoutIndex20 = verifyNotTree checkArrayWithoutIndex "[     \"${BASH_VERSINFO[0]}\" -eq 3  ] && echo 8;"
+prop_checkArrayWithoutIndex12 = verifyTree checkArrayWithoutIndex "echo ${BASH_VERSINFO}" -- SC2128 - should be '${BASH_VERSINFO[@]}' or '${BASH_VERSINFO[N]}'
+prop_checkArrayWithoutIndex13 = verifyNotTree checkArrayWithoutIndex "[  -n \"${BASH_VERSINFO}\"           ] && echo 1;" -- valid because checking existence
+prop_checkArrayWithoutIndex14 = verifyNotTree checkArrayWithoutIndex "[  -n \"$BASH_VERSINFO\"             ] && echo 2;" -- valid because checking existence
+prop_checkArrayWithoutIndex15 = verifyNotTree checkArrayWithoutIndex "[  -z \"${BASH_VERSINFO}\"           ] && echo 3;" -- valid because checking existence
+prop_checkArrayWithoutIndex16 = verifyNotTree checkArrayWithoutIndex "[  -z \"$BASH_VERSINFO\"             ] && echo 4;" -- valid because checking existence
+prop_checkArrayWithoutIndex17 = verifyTree checkArrayWithoutIndex "[     \"${BASH_VERSINFO}\"    -eq 3  ] && echo 5;" -- SC2128 - should be '${BASH_VERSINFO[@]}' or '${BASH_VERSINFO[N]}'
+prop_checkArrayWithoutIndex18 = verifyTree checkArrayWithoutIndex "[     \"$BASH_VERSINFO\"      -eq 3  ] && echo 6;" -- SC2128 - should be '${BASH_VERSINFO[@]}' or '${BASH_VERSINFO[N]}'
+prop_checkArrayWithoutIndex19 = verifyTree checkArrayWithoutIndex "[     \"$BASH_VERSINFO\"      -eq 3  ] && echo 7;" -- SC2128 - should be '${BASH_VERSINFO[@]}' or '${BASH_VERSINFO[N]}'
+prop_checkArrayWithoutIndex20 = verifyNotTree checkArrayWithoutIndex "[     \"${BASH_VERSINFO[0]}\" -eq 3  ] && echo 8;" 
+prop_checkArrayWithoutIndex21 = verifyTree checkArrayWithoutIndex "[  -z \"$(if [ \"${BASH_VERSINFO}\" != \"\" ]; then echo \"bash_versinfo\"; fi )\"             ] && echo 9;" -- SC2128 - should be '${BASH_VERSINFO[@]}' or '${BASH_VERSINFO[N]}'
+prop_checkArrayWithoutIndex22 = verifyTree checkArrayWithoutIndex "[  -z \"$(if [ ${BASH_VERSINFO:--1} -gt -1 ]; then echo \"bash_versinfo\"; fi )\"             ] && echo 10;" -- SC2128 - should be '${BASH_VERSINFO[@]}' or '${BASH_VERSINFO[N]}'
+prop_checkArrayWithoutIndex23 = verifyNotTree checkArrayWithoutIndex "test -z \"$BASH_VERSINFO\" && echo 11;" -- valid because checking existence
+prop_checkArrayWithoutIndex24 = verifyNotTree checkArrayWithoutIndex "test -n \"$BASH_VERSINFO\" && echo 12;" -- valid because checking existence
+prop_checkArrayWithoutIndex25 = verifyTree checkArrayWithoutIndex "test \"${BASH_VERSINFO}\" -eq 3 && echo 13;" -- SC2128 - should be '${BASH_VERSINFO[@]}' or '${BASH_VERSINFO[N]}'
+prop_checkArrayWithoutIndex26 = verifyNotTree checkArrayWithoutIndex "echo \"${foo:-1}\"" -- valid because foo is not known to be an array
+prop_checkArrayWithoutIndex27 = verifyTree checkArrayWithoutIndex "foo=(); echo \"${foo:-1}\"" -- invalid because foo is identified as an array
+prop_checkArrayWithoutIndex28 = verifyTree checkArrayWithoutIndex "foo=(a b); echo \"${foo:-1}\"" -- SC2128 - should be '${foo[@]:-1}' or '${foo[N]:-1}'
+prop_checkArrayWithoutIndex29 = verifyTree checkArrayWithoutIndex "foo=(a b); unset foo[0]; echo \"${foo:-1}\"" -- SC2128 - should be '${foo[@]:-1}' or '${foo[N]:-1}'
+prop_checkArrayWithoutIndex30 = verifyNotTree checkArrayWithoutIndex "echo \"${foo[0]:-1}\"" -- valid array
+prop_checkArrayWithoutIndex31 = verifyNotTree checkArrayWithoutIndex "foo=(); echo \"${foo[0]:-1}\"" -- valid array
+prop_checkArrayWithoutIndex32 = verifyNotTree checkArrayWithoutIndex "foo=(a b); echo \"${foo[0]:-1}\"" -- valid array
+prop_checkArrayWithoutIndex33 = verifyNotTree checkArrayWithoutIndex "foo=(a b); unset foo; echo \"${foo[0]:-1}\"" -- valid array
+
+checksVariableExistence ::
+    Token
+    -> Bool
+
+checksVariableExistence token = 
+    case token of
+        TC_Unary _ _ "-n" _ -> True
+        TC_Unary _ _ "-z" _ -> True
+        _ -> False
+
+isTestCmdCheckingExistence ::
+    Token
+    -> Bool
+
+isTestCmdCheckingExistence token = 
+    case token of
+        T_SimpleCommand _ [] (first:second:_) -> 
+            case (first, second) of
+                (T_NormalWord _ [T_Literal _ "test"], T_NormalWord _ [T_Literal _ "-n"]) -> True
+                (T_NormalWord _ [T_Literal _ "test"], T_NormalWord _ [T_Literal _ "-z"]) -> True
+                _ -> False
+        _ -> False
+
+isConditionalCheckingExistence token = 
+    case token of
+        T_Condition _ _ childToken -> 
+            checksVariableExistence childToken
+        _ -> False
+
+inUnaryTest ::
+    Token -> Int -> Map.Map Id Token 
+    -> Bool 
+
+inUnaryTest token depth tree = 
+    case Map.lookup (getId token) (tree) of
+            Just parentToken -> hasUnaryTestAncestor parentToken (depth+1) tree
+            Nothing -> False
+
+hasUnaryTestAncestor ::
+    Token -> Int -> Map.Map Id Token 
+    -> Bool
+    
+hasUnaryTestAncestor token depth tree =
+    let isCnd = isTestCmdCheckingExistence token
+        isTestCmd = isTestCmdCheckingExistence token
+        result = if depth > 4 then False
+                else if depth == 4 && isTestCmd then True
+                else if depth == 3 && isCnd then True
+                else checksVariableExistence token || inUnaryTest token depth tree
+        debugInfo = printf "\nDEBUG hasUnaryTestAncestor:\n\tdepth=%d\n\ttoken=%s\n\tisCnd=%s\n\tisTestCmd=%s\n\tresult=%s"
+                        (depth)
+                        (show token) 
+                        (show (isCnd))
+                        (show (isTestCmd))
+                        (show (result)) :: String
+    in trace debugInfo result
+
 checkArrayWithoutIndex params _ =
+    trace (printf "\nDEBUG checkArrayWithoutIndex called:\n\ttree=%s\n" (show (parentMap params)) :: String) $
     doVariableFlowAnalysis readF writeF defaultSet (variableFlow params)
   where
     defaultSet = S.fromList arrayVariables
-    readF parent (T_DollarBraced id _ token) _ = do
-        s <- get
+    readF _ (T_DollarBraced id _ token) _ = do
+        trace (printf "DEBUG: readF T_DollarBraced: %s\n" (show token) :: String) $ do
+        s <- get 
         return . maybeToList $ do
-            name <- getLiteralString token
-            guard $ S.member name s
-            guard $ not (isInTestContext parent)
-            return $ makeComment WarningC id 2128
-                    "Expanding an array without an index only gives the first element."
-    readF _ _ _ = return []
-    
-    isInTestContext parent = 
-      case parent of
-          TC_Unary _ _ "-n" _ -> True
-          TC_Unary _ _ "-z" _ -> True
-          T_DoubleQuoted _ _ -> True
-          _ -> False
+            interior <- getLiteralString token 
+            let name = getBracedReference interior
+                modifier = getBracedModifier interior
+                isMember = S.member name s
+                modFirstChr = if null modifier then ' ' else head modifier
+                modLastChr = if null modifier then ' ' else last modifier
+            trace (printf "DEBUG: readF T_DollarBraced:\n    token=%s\n    name=%s\n    modifier=%s\n    member=%s\n" (show token) (show name) (show modifier) (show isMember) :: String) $ do
+                guard $ S.member name s
+                guard $ not (hasIndexAccess modifier)
+                guard $ not (hasUnaryTestAncestor token 0 (parentMap params))
+                return $ makeComment WarningC id 2128
+                        "Expanding an array without an index only gives the first element."
+    readF _ token _ = 
+        trace (printf "DEBUG: readF _: %s\n" (show token) :: String) $ do
+            return []
 
     writeF _ (T_Assignment id mode name [] _) _ (DataString _) = do
         isArray <- gets (S.member name)
@@ -1036,6 +1113,11 @@ checkArrayWithoutIndex params _ =
         case expr of
             T_Assignment _ _ _ (_:_) _ -> True
             _ -> False
+
+    -- Check if modifier contains index access patterns
+    -- Examples: [0], [$index], [!index], [$(( index + 1 ))], [0]:-1, [2]:+2
+    hasIndexAccess modifier =
+        not (null modifier) && head modifier == '['
 
 prop_checkStderrRedirect = verify checkStderrRedirect "test 2>&1 > cow"
 prop_checkStderrRedirect2 = verifyNot checkStderrRedirect "test > cow 2>&1"

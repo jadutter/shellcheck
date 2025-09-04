@@ -386,6 +386,8 @@ prop_getLiteralString10 = getLiteralString (T_DollarSingleQuoted (Id 0) "\\1234"
 prop_getLiteralString11 = getLiteralString (T_DollarSingleQuoted (Id 0) "\\1") == Just "\1"
 prop_getLiteralString12 = getLiteralString (T_DollarSingleQuoted (Id 0) "\\12") == Just "\o12"
 prop_getLiteralString13 = getLiteralString (T_DollarSingleQuoted (Id 0) "\\123") == Just "\o123"
+prop_getLiteralString14 = getLiteralString (OuterToken (Id 1) (Inner_T_NormalWord [OuterToken (Id 0) (Inner_T_Literal "foo")])) == Just "foo"
+prop_getLiteralString15 = getLiteralString (OuterToken (Id 1) (Inner_T_NormalWord [OuterToken (Id 0) (Inner_T_Literal "foo:-1")])) == Just "foo"
 
 -- Maybe get the literal value of a token, using a custom function
 -- to map unrecognized Tokens into strings.
